@@ -10,6 +10,10 @@
     .. moduleauthor:: CodeCraftX
 """
 
+from ccai.integrationruntime.results.streaming.aspectsstreaming import (
+    AspectsStreaming,
+    DEFAULT_STREAMING_ASPECTS
+)
 from ccai.integrationruntime.results.streaming.resultstreamer import (
     ResultStreamer,
     RestResultStreamer,
@@ -18,6 +22,8 @@ from ccai.integrationruntime.results.streaming.resultstreamer import (
 )
 
 __all__ = [
+    "AspectsStreaming",
+    "DEFAULT_STREAMING_ASPECTS",
     "ResultStreamer",
     "RestResultStreamer",
     "WebSocketResultStreamer",
