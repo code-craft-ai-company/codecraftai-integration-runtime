@@ -193,6 +193,9 @@ def debug_start_concentrator_server_custom_port():
 
     print("Server started successfully!")
     print(f"Workers can POST progress updates to: http://<server-ip>:{server_address[1]}/")
+    # A non-loopback bind requires the per-run access token on every progress POST; child processes
+    # find it in the CCAI_PROGRESS_TOKEN environment variable.
+    print("Workers must send the 'X-CCAI-Progress-Token' header with the value of CCAI_PROGRESS_TOKEN")
 
     # Wait briefly for demonstration
     time.sleep(1)
