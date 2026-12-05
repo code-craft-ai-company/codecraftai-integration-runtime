@@ -14,9 +14,12 @@ __credits__ = []
 
 from typing import Any, Optional, Tuple
 
+import hmac
 import json
+import re
 import requests
 import os
+import secrets
 import threading
 import time
 import traceback
@@ -31,6 +34,18 @@ ServerAddress = Tuple[str, int]
 # Bound the summary-forwarding POST so an unresponsive monitoring endpoint cannot
 # wedge the forwarder daemon thread indefinitely.
 FORWARDING_POST_TIMEOUT_SECONDS = 30
+
+# The concentrator listens on the loopback interface unless the caller asks for another address.
+DEFAULT_SERVER_ADDRESS: ServerAddress = ("127.0.0.1", 0)
+
+# A concentrator bound to a non-loopback address generates a random access token for the run.  Every
+# progress POST must carry it in this header (401 without it).  The token is published to child
+# processes through the environment variable below.
+PROGRESS_TOKEN_HEADER = "X-CCAI-Progress-Token"
+PROGRESS_TOKEN_ENVIRONMENT_VARIABLE = "CCAI_PROGRESS_TOKEN"
+
+# The largest progress postback body that is read; a progress record is a small JSON document.
+MAX_PROGRESS_CONTENT_LENGTH = 1024 * 1024
 
 from ccai.xmodules.xlogging.enhancedloggers import getEnhancedLogger
 
@@ -93,9 +108,17 @@ class ProgressCallbackHandler(SimpleHTTPRequestHandler):
         Multiple workers can submit progress updates simultaneously, with each request
         being processed in a separate thread.
 
+        Only the progress POST endpoint is served.  GET and HEAD are answered with
+        405 so nothing from the working directory of the process is ever served.
+
         Response Codes:
             - 200 OK: Progress update was successfully processed or no content was provided
-            - 500 Internal Server Error: An exception occurred during processing
+            - 400 Bad Request: The Content-Length header is not a non-negative integer
+            - 401 Unauthorized: The server requires an access token and the request does not carry it
+            - 405 Method Not Allowed: A GET or HEAD request
+            - 413 Payload Too Large: The Content-Length is above ``MAX_PROGRESS_CONTENT_LENGTH``
+            - 500 Internal Server Error: An exception occurred during processing; the traceback
+              is logged by the server and only the exception type and message are returned
 
         Expected JSON Payload Format::
 
@@ -112,6 +135,41 @@ class ProgressCallbackHandler(SimpleHTTPRequestHandler):
                 "data": {...}
             }
     """
+
+    def do_GET(self):
+        """
+            Refuses GET requests; the handler serves only the progress POST endpoint
+            and never the files of the working directory.
+        """
+        self._send_plain_response(405, "Only POST progress updates are accepted.", allow="POST")
+        return
+
+    def do_HEAD(self):
+        """
+            Refuses HEAD requests; the handler serves only the progress POST endpoint.
+        """
+        self._send_plain_response(405, "Only POST progress updates are accepted.", allow="POST", include_body=False)
+        return
+
+    def _send_plain_response(self, code: int, text: str, allow: Optional[str] = None, include_body: bool = True):
+        """
+            Sends a complete response with a short plain text body.
+
+            :param code: The HTTP status code.
+            :param text: The body text.
+            :param allow: An optional value for the 'Allow' header.
+            :param include_body: False to send only the headers (HEAD requests).
+        """
+        body_bytes = text.encode('utf-8')
+        self.send_response(code)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body_bytes)))
+        if allow is not None:
+            self.send_header("Allow", allow)
+        self.end_headers()
+        if include_body:
+            self.wfile.write(body_bytes)
+        return
 
     def do_POST(self):
         """
@@ -141,13 +199,37 @@ class ProgressCallbackHandler(SimpleHTTPRequestHandler):
         # before deciding on the response code. If errmsg remains None, processing succeeded.
         errmsg = None
 
+        # AUTHENTICATION: a concentrator bound to a non-loopback address requires the per-run
+        # access token before anything is read from the request.
+        server: ProgressConcentratorServer = self.server
+        access_token = getattr(server, "access_token", None)
+        if access_token is not None:
+            presented_token = self.headers.get(PROGRESS_TOKEN_HEADER, "")
+            if not hmac.compare_digest(presented_token.encode('utf-8'), access_token.encode('utf-8')):
+                self.close_connection = True
+                self._send_plain_response(401, "A valid %s header is required." % PROGRESS_TOKEN_HEADER)
+                return
+
         # Only process requests that have a content-length header.
         # Requests without content-length are treated as no-ops and return 200 OK.
         # This handles edge cases like health checks or empty POST requests gracefully.
         if 'content-length' in self.headers:
 
-            content_length = self.headers["content-length"]
+            content_length = self.headers["content-length"].strip()
+
+            # Validate the length before reading: a value that is not a non-negative integer, or
+            # one above the cap, is refused without reading the body.
+            if content_length and re.fullmatch(r"[0-9]+", content_length) is None:
+                self.close_connection = True
+                self._send_plain_response(400, "Invalid Content-Length header.")
+                return
+
             length = int(content_length) if content_length else 0
+
+            if length > MAX_PROGRESS_CONTENT_LENGTH:
+                self.close_connection = True
+                self._send_plain_response(413, "The progress postback is larger than %d bytes." % MAX_PROGRESS_CONTENT_LENGTH)
+                return
 
             if length:
                 # ERROR HANDLING: Wrap all processing in try/except to ensure server stability.
@@ -170,13 +252,16 @@ class ProgressCallbackHandler(SimpleHTTPRequestHandler):
                     server.update_task_progress(progress)
 
                 except Exception as perr:
-                    # ERROR HANDLING: Capture full exception context for debugging.
-                    # Include a human-readable prefix and the complete traceback
-                    # to help diagnose issues with malformed progress payloads.
+                    # ERROR HANDLING: Log the full traceback locally for debugging and return
+                    # only the exception type and message to the sender, never the traceback
+                    # with the source paths of this process.
+                    getEnhancedLogger().error("Error processing progress postback.%s%s" % (
+                        os.linesep, traceback.format_exc()))
+
                     errmsg_msg_lines = [
                         "Error processing progress postback.",
                         "EXCEPTION:",
-                        traceback.format_exc()
+                        "%s: %s" % (type(perr).__name__, perr)
                     ]
                     errmsg = os.linesep.join(errmsg_msg_lines)
 
@@ -247,20 +332,31 @@ class ProgressConcentratorServer(ThreadingMixIn, HTTPServer):
                 forwarding_headers={"Authorization": "Bearer token123"}
             )
 
-            # Create and start concentrator
+            # Create and start concentrator (loopback; omit server_address for an ephemeral port)
             server = ProgressConcentratorServer(
                 recorder=result_recorder,
-                server_address=("0.0.0.0", 8080),
+                server_address=("127.0.0.1", 8080),
                 forwarding_info=forwarding_info
             )
             server.start()
+
+            ...
+
+            server.stop()
+
+        Remote Workers:
+            The server listens on the loopback interface by default.  When it is bound to a
+            non-loopback address (for example ("0.0.0.0", 8080)) it generates a random access
+            token for the run, publishes it in the ``CCAI_PROGRESS_TOKEN`` environment variable
+            so the child processes it starts inherit it, and answers 401 to any progress POST
+            that does not carry it in the ``X-CCAI-Progress-Token`` header.
     """
 
     # Increase the listen backlog to handle high concurrency and prevent 'Connection reset by peer'
     request_queue_size = 128
 
 
-    def __init__(self, recorder: ResultRecorder, server_address: ServerAddress, forwarding_info: Optional[ForwardingInfo] = None,
+    def __init__(self, recorder: ResultRecorder, server_address: Optional[ServerAddress] = None, forwarding_info: Optional[ForwardingInfo] = None,
                 bind_and_activate: bool = True) -> None:
         """
             Initializes a new ProgressConcentratorServer instance.
@@ -269,8 +365,10 @@ class ProgressConcentratorServer(ThreadingMixIn, HTTPServer):
                              All progress updates received by this server will be forwarded
                              to this recorder's post_task_progress method.
             :param server_address: A tuple of (host, port) specifying the address to bind to.
-                                   Use "0.0.0.0" to listen on all interfaces or "127.0.0.1"
-                                   for loopback only.
+                                   Defaults to ("127.0.0.1", 0), the loopback interface on an
+                                   ephemeral port.  A non-loopback address such as "0.0.0.0"
+                                   makes the server require a per-run access token on every
+                                   progress POST (see :attr:`access_token`).
             :param forwarding_info: Optional :class:`ForwardingInfo` configuration for periodic
                                     summary forwarding. If provided, a forwarding thread will
                                     be started when start() is called.
@@ -283,15 +381,83 @@ class ProgressConcentratorServer(ThreadingMixIn, HTTPServer):
         self._recorder = recorder
         self._forwarding_info = forwarding_info
 
+        if server_address is None:
+            server_address = DEFAULT_SERVER_ADDRESS
+
+        # A non-loopback bind is reachable from other hosts, so progress postbacks must carry
+        # a per-run random token.  It is published through the environment for child processes.
+        self._access_token = None
+        if not is_loopback_host(server_address[0]):
+            self._access_token = secrets.token_urlsafe(32)
+
         super().__init__(server_address, ProgressCallbackHandler, bind_and_activate)
+
+        if self._access_token is not None:
+            os.environ[PROGRESS_TOKEN_ENVIRONMENT_VARIABLE] = self._access_token
 
         self._forward_thread = None
         self._forwarding_running = False
+        self._forwarding_wake = threading.Event()
+        self._forward_on_exit = False
 
         self._server_thread = None
         self._server_running = False
 
         self._logger = getEnhancedLogger()
+
+        return
+
+    @property
+    def access_token(self) -> Optional[str]:
+        """
+            The per-run access token that progress POST requests must carry in the
+            ``X-CCAI-Progress-Token`` header, or None when the server is bound to a
+            loopback address and no token is required.
+        """
+        return self._access_token
+
+    def stop(self, timeout: Optional[float] = None):
+        """
+            Stops the server: ends the summary forwarding thread after one final forward of
+            the summary, stops serving requests and closes the listening socket.
+
+            :param timeout: The maximum number of seconds to wait for each thread to end;
+                            None waits until it has ended.
+
+            :returns: None
+        """
+
+        if self._forward_thread is not None:
+            # Wake the forwarding thread from its interval wait so it performs the final
+            # forward and exits.
+            self._forward_on_exit = True
+            self._forwarding_running = False
+            self._forwarding_wake.set()
+            self._forward_thread.join(timeout)
+            self._forward_thread = None
+
+        if self._server_thread is not None:
+            self.shutdown()
+            self._server_thread.join(timeout)
+            self._server_thread = None
+
+        self._server_running = False
+
+        self.server_close()
+
+        return
+
+    def server_close(self):
+        """
+            Closes the listening socket and withdraws the access token of this server from
+            the process environment.
+
+            :returns: None
+        """
+        super().server_close()
+
+        if self._access_token is not None and os.environ.get(PROGRESS_TOKEN_ENVIRONMENT_VARIABLE) == self._access_token:
+            del os.environ[PROGRESS_TOKEN_ENVIRONMENT_VARIABLE]
 
         return
 
@@ -416,7 +582,12 @@ class ProgressConcentratorServer(ThreadingMixIn, HTTPServer):
         # FORWARDING LOOP:
         # Continuously forward summaries to the external service at the configured interval.
         # The loop runs until _forwarding_running is set to False (e.g., during shutdown).
-        while self._forwarding_running:
+        # When stop() ends the loop, one final pass forwards the completed summary.
+        while True:
+
+            final_pass = not self._forwarding_running
+            if final_pass and not self._forward_on_exit:
+                break
 
             # ERROR HANDLING - RESILIENT LOOP:
             # Wrap the entire loop iteration in try/except to ensure the forwarding
@@ -434,7 +605,12 @@ class ProgressConcentratorServer(ThreadingMixIn, HTTPServer):
                 # Serialize the summary to JSON using our custom encoder that handles
                 # datetime objects, then POST to the configured monitoring endpoint.
                 summary_json = json.dumps(summary, cls=SummaryJsonEncoder)
-                requests.post(forwarding_url, data=summary_json, headers=headers, timeout=FORWARDING_POST_TIMEOUT_SECONDS)
+                response = requests.post(forwarding_url, data=summary_json, headers=headers, timeout=FORWARDING_POST_TIMEOUT_SECONDS)
+
+                # An HTTP error answer (for example 401 for an expired token) is a failed forward.
+                status_code = getattr(response, "status_code", None)
+                if isinstance(status_code, int) and status_code >= 400:
+                    self._logger.warning(f"Forwarding progress to {forwarding_url} failed with HTTP status {status_code}.")
 
             except (requests.exceptions.ConnectionError, requests.exceptions.RetryError) as err:
                 # ERROR HANDLING - LOG AND CONTINUE:
@@ -455,7 +631,10 @@ class ProgressConcentratorServer(ThreadingMixIn, HTTPServer):
                 # Wait for the configured interval before the next forward.
                 # This controls the frequency of summary updates to external services.
                 if self._forwarding_running:
-                    time.sleep(forwarding_interval)
+                    self._forwarding_wake.wait(forwarding_interval)
+
+            if final_pass:
+                break
 
         return
 
@@ -524,3 +703,21 @@ class ProgressConcentratorServer(ThreadingMixIn, HTTPServer):
         return
 
 
+def is_loopback_host(host: str) -> bool:
+    """
+        Determines if a bind host names the loopback interface.  An empty host (all
+        interfaces) and any host name other than 'localhost' are not loopback.
+
+        :param host: The host part of a server address.
+
+        :returns: True if the host is 'localhost', '::1' or an address in 127.0.0.0/8.
+    """
+    rtnval = False
+
+    host_lower = host.strip().lower()
+    if host_lower in ("localhost", "::1"):
+        rtnval = True
+    elif re.fullmatch(r"127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", host_lower) is not None:
+        rtnval = True
+
+    return rtnval

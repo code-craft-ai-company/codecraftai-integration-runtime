@@ -44,6 +44,10 @@ from ccai.testbase.results.model.streaminginfo import (
 # result-streamer daemon thread indefinitely.
 STREAMING_POST_TIMEOUT_SECONDS = 30
 
+# When 'reconnect_on_failure' is set, a result whose send fails is retried this many times, each
+# retry after a reconnect, before it is counted as lost.
+SEND_RETRY_LIMIT = 1
+
 
 class StreamingJsonEncoder(json.JSONEncoder):
     """
@@ -97,6 +101,7 @@ class ResultStreamer(ABC):
         self._streaming_thread: Optional[threading.Thread] = None
         self._running = False
         self._connected = False
+        self._drain_requested = False
         
         self._lock = threading.Lock()
         self._stats = {
@@ -147,13 +152,25 @@ class ResultStreamer(ABC):
         while not self._connected and time.time() - start_time < 5.0:
             time.sleep(0.05)
     
-    def stop(self):
+    def stop(self, *, drain_timeout: float = 0):
         """
             Stops the streaming thread.
             
             This method signals the streaming thread to stop and waits for
-            it to complete. Any remaining queued results are discarded.
+            it to complete. With the default ``drain_timeout`` of 0, any remaining
+            queued results are discarded.
+
+            :param drain_timeout: The number of seconds to keep sending the results that
+                                  are still queued (and to flush a partially filled batch)
+                                  before stopping.  Results still queued when it expires
+                                  are discarded.  The default of 0 stops without draining.
         """
+        if drain_timeout > 0 and self._streaming_thread is not None:
+            # Let the thread work through the queue up to the sentinel, flush the batch and exit.
+            self._drain_requested = True
+            self._result_queue.put(None)
+            self._streaming_thread.join(timeout=drain_timeout)
+
         self._running = False
         
         # Put a sentinel value to wake up the thread
@@ -162,6 +179,8 @@ class ResultStreamer(ABC):
         if self._streaming_thread is not None:
             self._streaming_thread.join(timeout=5.0)
             self._streaming_thread = None
+
+        self._drain_requested = False
         
         self._disconnect()
     
@@ -216,7 +235,7 @@ class ResultStreamer(ABC):
                         self._send_batch(batch)
                         batch = []
                     
-                    if not self._running:
+                    if not self._running or self._drain_requested:
                         break
                     continue
                 
@@ -263,8 +282,9 @@ class ResultStreamer(ABC):
                     if not success:
                         continue
                 
-                # Send via protocol-specific implementation
-                self._send_result(result_dict, is_preview)
+                # Send via protocol-specific implementation, reconnecting and retrying on a
+                # send failure when 'reconnect_on_failure' is configured.
+                self._send_result_with_reconnect(result_dict, is_preview)
                 
                 # Update stats
                 with self._lock:
@@ -282,6 +302,39 @@ class ResultStreamer(ABC):
                 
                 self._logger.error(f"Error sending result: {traceback.format_exc()}")
     
+    def _send_result_with_reconnect(self, result_dict: dict, is_preview: bool):
+        """
+            Sends a single result through :meth:`_send_result`.  When the streaming
+            configuration sets 'reconnect_on_failure', a failed send is counted and
+            logged, the connection is re-established and the send is retried, up to
+            ``SEND_RETRY_LIMIT`` times.  The failure of the last attempt is raised.
+
+            :param result_dict: The result dictionary to send.
+            :param is_preview: True if this is a preview, False for final result.
+        """
+        retries_left = 0
+        if self._streaming_info.reconnect_on_failure:
+            retries_left = SEND_RETRY_LIMIT
+
+        while True:
+            try:
+                self._send_result(result_dict, is_preview)
+                break
+            except Exception:
+                if retries_left <= 0:
+                    raise
+
+                retries_left -= 1
+
+                with self._lock:
+                    self._stats["errors"] += 1
+
+                self._logger.warning(f"Error sending result, reconnecting to retry: {traceback.format_exc()}")
+
+                self._reconnect()
+
+        return
+
     def _reconnect(self):
         """
             Attempts to reconnect to the external service.
