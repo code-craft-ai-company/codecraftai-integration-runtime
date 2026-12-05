@@ -40,13 +40,18 @@ from ccai.testbase.results.model.streaminginfo import (
     StreamingCallback
 )
 
+from ccai.integrationruntime.results.streaming.aspectsstreaming import (
+    AspectsStreaming,
+    DEFAULT_STREAMING_ASPECTS
+)
+
 # Bound the streaming POST so an unresponsive endpoint cannot wedge the
 # result-streamer daemon thread indefinitely.
 STREAMING_POST_TIMEOUT_SECONDS = 30
 
-# When 'reconnect_on_failure' is set, a result whose send fails is retried this many times, each
-# retry after a reconnect, before it is counted as lost.
-SEND_RETRY_LIMIT = 1
+# The default number of times a result whose send fails is retried, each retry after a reconnect, before it
+# is counted as lost.  The limit in effect is ``AspectsStreaming.max_attempts`` - 1.
+SEND_RETRY_LIMIT = DEFAULT_STREAMING_ASPECTS.max_attempts - 1
 
 
 class StreamingJsonEncoder(json.JSONEncoder):
@@ -83,18 +88,27 @@ class ResultStreamer(ABC):
             The streamer is designed for concurrent access from multiple threads.
             Results can be queued from any thread, and the streaming thread handles
             delivery to the external service.
+
+        Persistence:
+            Whether a failed send reconnects and is retried, how many times and for which
+            exceptions is controlled by the application through the ``aspects``
+            (:class:`AspectsStreaming`).  ``StreamingInfo.reconnect_on_failure`` is a deprecated
+            compatible path: it applies when the aspects leave ``reconnect_on_failure`` as ``None``.
     """
     
     def __init__(self, streaming_info: StreamingInfo, 
-                 callback: Optional[StreamingCallback] = None):
+                 callback: Optional[StreamingCallback] = None, *,
+                 aspects: AspectsStreaming = DEFAULT_STREAMING_ASPECTS):
         """
             Initializes the result streamer.
             
             :param streaming_info: Configuration for the streaming connection.
             :param callback: Optional callback for custom result handling.
+            :param aspects: The aspects that control reconnecting and re-sending after a failed send.
         """
         self._streaming_info = streaming_info
         self._callback = callback
+        self._aspects = aspects
         self._logger = getEnhancedLogger()
         
         self._result_queue: queue.Queue = queue.Queue()
@@ -111,6 +125,22 @@ class ResultStreamer(ABC):
             "reconnects": 0
         }
     
+    @property
+    def aspects(self) -> AspectsStreaming:
+        """Returns the aspects that control reconnecting and re-sending."""
+        return self._aspects
+
+    @property
+    def reconnect_on_failure(self) -> bool:
+        """
+            Returns whether a failure reconnects: the aspects' ``reconnect_on_failure`` when set, otherwise
+            the deprecated ``StreamingInfo.reconnect_on_failure`` flag.
+        """
+        rtnval = self._aspects.reconnect_on_failure
+        if rtnval is None:
+            rtnval = bool(self._streaming_info.reconnect_on_failure)
+        return rtnval
+
     @property
     def is_running(self) -> bool:
         """Returns True if the streaming thread is running."""
@@ -260,7 +290,7 @@ class ResultStreamer(ABC):
                     self._stats["errors"] += 1
                 
                 # Attempt reconnection if configured
-                if self._streaming_info.reconnect_on_failure:
+                if self.reconnect_on_failure:
                     self._reconnect()
         
         # Final disconnect
@@ -283,7 +313,7 @@ class ResultStreamer(ABC):
                         continue
                 
                 # Send via protocol-specific implementation, reconnecting and retrying on a
-                # send failure when 'reconnect_on_failure' is configured.
+                # send failure as the aspects allow.
                 self._send_result_with_reconnect(result_dict, is_preview)
                 
                 # Update stats
@@ -304,23 +334,27 @@ class ResultStreamer(ABC):
     
     def _send_result_with_reconnect(self, result_dict: dict, is_preview: bool):
         """
-            Sends a single result through :meth:`_send_result`.  When the streaming
-            configuration sets 'reconnect_on_failure', a failed send is counted and
-            logged, the connection is re-established and the send is retried, up to
-            ``SEND_RETRY_LIMIT`` times.  The failure of the last attempt is raised.
+            Sends a single result through :meth:`_send_result`.  When reconnecting is
+            enabled (see :attr:`reconnect_on_failure`), a send that fails with one of the
+            aspects' ``allowed_connection_exceptions`` is counted and logged, the connection
+            is re-established and the send is retried, up to ``max_attempts`` sends in all.
+            The failure of the last attempt, and any exception the aspects do not allow,
+            is raised.
 
             :param result_dict: The result dictionary to send.
             :param is_preview: True if this is a preview, False for final result.
         """
+        aspects = self._aspects
+
         retries_left = 0
-        if self._streaming_info.reconnect_on_failure:
-            retries_left = SEND_RETRY_LIMIT
+        if self.reconnect_on_failure:
+            retries_left = aspects.max_attempts - 1
 
         while True:
             try:
                 self._send_result(result_dict, is_preview)
                 break
-            except Exception:
+            except aspects.allowed_connection_exceptions:
                 if retries_left <= 0:
                     raise
 
@@ -407,14 +441,16 @@ class RestResultStreamer(ResultStreamer):
     """
     
     def __init__(self, streaming_info: StreamingInfo,
-                 callback: Optional[StreamingCallback] = None):
+                 callback: Optional[StreamingCallback] = None, *,
+                 aspects: AspectsStreaming = DEFAULT_STREAMING_ASPECTS):
         """
             Initializes the REST result streamer.
             
             :param streaming_info: Configuration for the REST endpoint.
             :param callback: Optional callback for custom result handling.
+            :param aspects: The aspects that control reconnecting and re-sending after a failed send.
         """
-        super().__init__(streaming_info, callback)
+        super().__init__(streaming_info, callback, aspects=aspects)
         self._session = None
     
     def _connect(self):
@@ -528,14 +564,16 @@ class WebSocketResultStreamer(ResultStreamer):
     """
     
     def __init__(self, streaming_info: StreamingInfo,
-                 callback: Optional[StreamingCallback] = None):
+                 callback: Optional[StreamingCallback] = None, *,
+                 aspects: AspectsStreaming = DEFAULT_STREAMING_ASPECTS):
         """
             Initializes the WebSocket result streamer.
             
             :param streaming_info: Configuration for the WebSocket connection.
             :param callback: Optional callback for custom result handling.
+            :param aspects: The aspects that control reconnecting and re-sending after a failed send.
         """
-        super().__init__(streaming_info, callback)
+        super().__init__(streaming_info, callback, aspects=aspects)
         self._websocket = None
     
     def _connect(self):
@@ -614,7 +652,8 @@ class WebSocketResultStreamer(ResultStreamer):
 
 
 def create_result_streamer(streaming_info: StreamingInfo,
-                           callback: Optional[StreamingCallback] = None) -> ResultStreamer:
+                           callback: Optional[StreamingCallback] = None, *,
+                           aspects: AspectsStreaming = DEFAULT_STREAMING_ASPECTS) -> ResultStreamer:
     """
         Factory function to create the appropriate result streamer.
         
@@ -623,12 +662,13 @@ def create_result_streamer(streaming_info: StreamingInfo,
         
         :param streaming_info: Configuration for the streaming connection.
         :param callback: Optional callback for custom result handling.
+        :param aspects: The aspects that control reconnecting and re-sending after a failed send.
         :returns: A ResultStreamer instance for the specified protocol.
         :raises: ValueError if the protocol is not supported.
     """
     if streaming_info.protocol == StreamingProtocol.REST:
-        return RestResultStreamer(streaming_info, callback)
+        return RestResultStreamer(streaming_info, callback, aspects=aspects)
     elif streaming_info.protocol == StreamingProtocol.WEBSOCKET:
-        return WebSocketResultStreamer(streaming_info, callback)
+        return WebSocketResultStreamer(streaming_info, callback, aspects=aspects)
     else:
         raise ValueError(f"Unsupported streaming protocol: {streaming_info.protocol}")

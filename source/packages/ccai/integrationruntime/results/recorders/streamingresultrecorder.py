@@ -29,6 +29,10 @@ from ccai.testbase.results.model.streaminginfo import StreamingInfo, StreamingCa
 from ccai.testbase.results.model.resultnode import ResultNode
 
 from ccai.testbase.results.recorders.jsonresultrecorder import JsonResultRecorder
+from ccai.integrationruntime.results.streaming.aspectsstreaming import (
+    AspectsStreaming,
+    DEFAULT_STREAMING_ASPECTS
+)
 from ccai.integrationruntime.results.streaming.resultstreamer import (
     ResultStreamer,
     create_result_streamer
@@ -128,7 +132,8 @@ class StreamingResultRecorder(JsonResultRecorder):
                  streaming_info: StreamingInfo,
                  apod: Optional[str] = None, build_info: Optional[BuildInfo] = None,
                  pipeline_info: Optional[PipelineInfo] = None, job_info: Optional[JobInfo] = None,
-                 streaming_callback: Optional[StreamingCallback] = None):
+                 streaming_callback: Optional[StreamingCallback] = None,
+                 aspects: AspectsStreaming = DEFAULT_STREAMING_ASPECTS):
         """
             Initializes the StreamingResultRecorder.
             
@@ -143,6 +148,8 @@ class StreamingResultRecorder(JsonResultRecorder):
             :param job_info: Optional :class:`JobInfo` instance.
             :param streaming_callback: Optional :class:`StreamingCallback` for custom
                                        result handling during streaming.
+            :param aspects: The :class:`AspectsStreaming` that control whether, how often and
+                            for which exceptions a failed send reconnects and is retried.
             
             :returns: None
         """
@@ -158,6 +165,7 @@ class StreamingResultRecorder(JsonResultRecorder):
         
         self._streaming_info = streaming_info
         self._streaming_callback = streaming_callback
+        self._aspects = aspects
         self._streamer: Optional[ResultStreamer] = None
     
     def __enter__(self):
@@ -175,7 +183,8 @@ class StreamingResultRecorder(JsonResultRecorder):
         # Start the streaming thread
         self._streamer = create_result_streamer(
             self._streaming_info,
-            self._streaming_callback
+            self._streaming_callback,
+            aspects=self._aspects
         )
         self._streamer.start()
         
