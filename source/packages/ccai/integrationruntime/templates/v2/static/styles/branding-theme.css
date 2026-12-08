@@ -23,6 +23,12 @@
     initial-value: green;
 }
 
+@property --color-cancel {
+    syntax: "<color>";
+    inherits: false;
+    initial-value: #b35c00;
+}
+
 @property --color-skip {
     syntax: "<color>";
     inherits: false;
@@ -58,6 +64,12 @@
     syntax: "<color>";
     inherits: false;
     initial-value: rgb(175, 231, 175);
+}
+
+@property --color-cancel-background {
+    syntax: "<color>";
+    inherits: false;
+    initial-value: rgb(247, 212, 168);
 }
 
 @property --color-skip-background {
@@ -133,6 +145,10 @@
 
 .color-pass {
     color: var(--color-pass) !important;
+}
+
+.color-cancel {
+    color: var(--color-cancel) !important;
 }
 
 .color-skip {
