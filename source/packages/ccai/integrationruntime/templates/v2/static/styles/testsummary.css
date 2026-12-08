@@ -515,7 +515,7 @@
 .ts-results-hdr-grid {
     width: 100%;
     display: grid;
-    grid-template-columns: minmax(160px, max-content) auto minmax(60px, max-content) minmax(60px, max-content) minmax(60px, max-content) minmax(60px, max-content);
+    grid-template-columns: minmax(160px, max-content) auto minmax(60px, max-content) minmax(60px, max-content) minmax(60px, max-content) minmax(60px, max-content) minmax(60px, max-content);
 }
 
 .ts-results-hdr-start {
@@ -553,6 +553,15 @@
     padding-right: 10px;
 }
 
+.ts-results-hdr-c {
+    text-align: center;
+    font-size: 14pt;
+    font-weight: bolder;
+    color: var(--color-cancel);
+    padding-left: 10px;
+    padding-right: 10px;
+}
+
 .ts-results-hdr-s {
     text-align: center;
     font-size: 14pt;
@@ -582,7 +591,7 @@
 
 .ts-results-grp-grid {
     display: inline-grid;
-    grid-template-columns: auto minmax(60px, max-content) minmax(60px, max-content) minmax(60px, max-content) minmax(60px, max-content);
+    grid-template-columns: auto minmax(60px, max-content) minmax(60px, max-content) minmax(60px, max-content) minmax(60px, max-content) minmax(60px, max-content);
     width: calc(100% - 18px);
 }
 
@@ -612,7 +621,7 @@
 .ts-results-items-grid {
     width: calc(100% - 18px);
     display: inline-grid;
-    grid-template-columns: minmax(140px, max-content) auto minmax(60px, max-content) minmax(60px, max-content) minmax(60px, max-content) minmax(60px, max-content);
+    grid-template-columns: minmax(140px, max-content) auto minmax(60px, max-content) minmax(60px, max-content) minmax(60px, max-content) minmax(60px, max-content) minmax(60px, max-content);
 }
 
 .ts-results-item-detail {
@@ -993,6 +1002,10 @@ details.ts-tree-node:not([open]) > summary .ts-tree-icon::before {
     background-color: var(--color-error);
 }
 
+.ts-timeline-bar-cancel {
+    background-color: var(--color-cancel);
+}
+
 .ts-timeline-bar-skip {
     background-color: var(--color-skip);
 }
@@ -1122,6 +1135,22 @@ details.ts-tree-node:not([open]) > summary .ts-tree-icon::before {
 .ts-filter-btn-error.ts-filter-btn-active {
     background-color: var(--color-error);
     border-color: var(--color-error);
+    color: white;
+}
+
+.ts-filter-btn-cancel {
+    border-color: var(--color-cancel);
+    color: var(--color-cancel);
+}
+
+.ts-filter-btn-cancel:hover {
+    background-color: var(--color-cancel);
+    color: white;
+}
+
+.ts-filter-btn-cancel.ts-filter-btn-active {
+    background-color: var(--color-cancel);
+    border-color: var(--color-cancel);
     color: white;
 }
 
@@ -1395,6 +1424,22 @@ details.ts-tree-node:not([open]) > summary .ts-tree-icon::before {
 .ts-filter-btn-error.ts-filter-btn-active {
     background-color: var(--color-error);
     border-color: var(--color-error);
+    color: white;
+}
+
+.ts-filter-btn-cancel {
+    border-color: var(--color-cancel);
+    color: var(--color-cancel);
+}
+
+.ts-filter-btn-cancel:hover {
+    background-color: var(--color-cancel);
+    color: white;
+}
+
+.ts-filter-btn-cancel.ts-filter-btn-active {
+    background-color: var(--color-cancel);
+    border-color: var(--color-cancel);
     color: white;
 }
 

@@ -249,11 +249,11 @@
     }
     
     .ts-results-hdr-grid {
-        grid-template-columns: minmax(120px, max-content) auto minmax(50px, max-content) minmax(50px, max-content) minmax(50px, max-content) minmax(50px, max-content);
+        grid-template-columns: minmax(120px, max-content) auto minmax(50px, max-content) minmax(50px, max-content) minmax(50px, max-content) minmax(50px, max-content) minmax(50px, max-content);
     }
     
     .ts-results-items-grid {
-        grid-template-columns: minmax(100px, max-content) auto minmax(50px, max-content) minmax(50px, max-content) minmax(50px, max-content) minmax(50px, max-content);
+        grid-template-columns: minmax(100px, max-content) auto minmax(50px, max-content) minmax(50px, max-content) minmax(50px, max-content) minmax(50px, max-content) minmax(50px, max-content);
     }
 }
 
@@ -347,6 +347,7 @@
     .ts-results-hdr-name,
     .ts-results-hdr-e,
     .ts-results-hdr-f,
+    .ts-results-hdr-c,
     .ts-results-hdr-s,
     .ts-results-hdr-p {
         text-align: left;
@@ -497,6 +498,7 @@
     .ts-results-hdr-name,
     .ts-results-hdr-e,
     .ts-results-hdr-f,
+    .ts-results-hdr-c,
     .ts-results-hdr-s,
     .ts-results-hdr-p {
         font-size: 12pt;

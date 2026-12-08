@@ -261,7 +261,7 @@ class TestSummaryResultComparison extends HTMLElement {
     /**
      * Gets the status of a test based on its detail object.
      * @param {Object} test - The test item.
-     * @returns {string} The test status: 'PASSED', 'FAILED', 'ERRORED', or 'SKIPPED'.
+     * @returns {string} The test status: 'PASSED', 'FAILED', 'ERRORED', 'CANCELLED' or 'SKIPPED'.
      * @private
      */
     _getTestStatus(test) {
@@ -271,6 +271,9 @@ class TestSummaryResultComparison extends HTMLElement {
             }
             if (test.detail.failures && test.detail.failures.length > 0) {
                 return 'FAILED';
+            }
+            if (test.detail.cancelled) {
+                return 'CANCELLED';
             }
             if (test.detail.skipped) {
                 return 'SKIPPED';
@@ -930,6 +933,7 @@ class TestSummaryTrendAnalysis extends HTMLElement {
         if (test.detail) {
             if (test.detail.errors && test.detail.errors.length > 0) return 'ERRORED';
             if (test.detail.failures && test.detail.failures.length > 0) return 'FAILED';
+            if (test.detail.cancelled) return 'CANCELLED';
             if (test.detail.skipped) return 'SKIPPED';
             if (test.detail.passed) return 'PASSED';
         }
@@ -968,6 +972,7 @@ class TestSummaryTrendAnalysis extends HTMLElement {
                 passed: passed,
                 failed: detail.failed || 0,
                 errors: detail.errors || 0,
+                cancelled: detail.cancelled || 0,
                 skipped: detail.skipped || 0
             });
         }
@@ -1151,6 +1156,7 @@ class TestSummaryTrendAnalysis extends HTMLElement {
             var historyHtml = test.history.map(function(status) {
                 var color = status === 'PASSED' ? 'var(--color-pass)' : 
                            status === 'FAILED' || status === 'ERRORED' ? 'var(--color-fail)' :
+                           status === 'CANCELLED' ? 'var(--color-cancel)' :
                            status === 'SKIPPED' ? 'var(--color-skip)' : '#ccc';
                 return '<span class="ts-trend-history-dot" style="background-color: ' + color + ';" title="' + status + '"></span>';
             }).join("");

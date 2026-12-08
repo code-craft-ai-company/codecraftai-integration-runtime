@@ -52,6 +52,11 @@ var g_counter_failed = 0;
  */
 var g_counter_errors = 0;
 /**
+ * Counter for cancelled tests (result CANCELLED: a terminal outcome that is not a success).
+ * @type {number}
+ */
+var g_counter_cancelled = 0;
+/**
  * Counter for skipped tests.
  * @type {number}
  */
@@ -67,7 +72,7 @@ var g_counter_total = 0;
  */
 var g_display_mode = "GROUPED";
 /**
- * Filter mode for results: "NONE", "PASSED", "FAILED", "ERRORED", or "SKIPPED".
+ * Filter mode for results: "NONE", "PASSED", "FAILED", "ERRORED", "CANCELLED" or "SKIPPED".
  * @type {string}
  */
 var g_filter_mode = "NONE";
@@ -170,7 +175,7 @@ function split_test_fullname(testname_full) {
  * @param {Object} ritem - The test result item to finalize.
  * @param {string} ritem.name - The full test name.
  * @param {string[]} [ritem.monikers] - Optional array of moniker suffixes.
- * @param {string} ritem.result - The test result status ("PASSED", "FAILED", "ERRORED", "SKIPPED").
+ * @param {string} ritem.result - The test result status ("PASSED", "FAILED", "ERRORED", "CANCELLED", "SKIPPED").
  * @param {Object} ritem.detail - The test detail object containing errors and failures.
  * @param {Array} ritem.detail.errors - Array of error objects.
  * @param {Array} ritem.detail.failures - Array of failure objects.
@@ -178,6 +183,7 @@ function split_test_fullname(testname_full) {
  * @param {number} counters.passed - Count of passed tests.
  * @param {number} counters.failed - Count of failed tests.
  * @param {number} counters.errors - Count of errored tests.
+ * @param {number} [counters.cancelled] - Count of cancelled tests.
  * @param {number} counters.skipped - Count of skipped tests.
  * @param {Object} results_table - Results table object keyed by package name.
  * @returns {void}
@@ -232,11 +238,13 @@ function finalize_test_result_item(ritem, counters, results_table) {
     // Result categorization follows a priority hierarchy:
     //   1. Errors (highest priority) - Test encountered an unexpected exception
     //   2. Failures - Test assertions failed
-    //   3. Skipped - Test was intentionally skipped
-    //   4. Passed - Test completed successfully with no issues
+    //   3. Cancelled - Test was cancelled (a terminal outcome that is not a success)
+    //   4. Skipped - Test was intentionally skipped
+    //   5. Passed - Test completed successfully with no issues
     // This hierarchy ensures errors are counted even if failures also exist.
     var detail = ritem.detail;
     detail.passed = false;
+    detail.cancelled = false;
     detail.skipped = false;
 
     // Check for errors first (highest priority)
@@ -249,11 +257,14 @@ function finalize_test_result_item(ritem, counters, results_table) {
     }
     // Finally, check if skipped or passed
     else {
-        if (ritem.result == "SKIPPED") {
+        if (ritem.result == "CANCELLED") {
+            detail.cancelled = true;
+            counters.cancelled = (counters.cancelled || 0) + 1;
+        } else if (ritem.result == "SKIPPED") {
             detail.skipped = true;
             counters.skipped += 1;
         } else {
-            // No errors, no failures, not skipped = passed
+            // No errors, no failures, not cancelled or skipped = passed
             detail.passed = true;
             counters.passed += 1;
         }
@@ -602,7 +613,7 @@ async function load_results_from_stream(counters) {
             // FILTERED PROCESSING - Only Include Matching Results
             // =================================================================
             // When a filter is active, only include TEST records that match
-            // the specified result status (PASSED, FAILED, ERRORED, SKIPPED).
+            // the specified result status (PASSED, FAILED, ERRORED, CANCELLED, SKIPPED).
             // Tasking groups and taskings are not included in filtered view.
 
             var filter_status = g_filter_mode;
@@ -647,6 +658,7 @@ async function load_results() {
         passed: 0,
         errors: 0,
         failed: 0,
+        cancelled: 0,
         skipped: 0
     }
 
@@ -657,6 +669,7 @@ async function load_results() {
     g_counter_passed = counters.passed;
     g_counter_errors = counters.errors;
     g_counter_failed = counters.failed;
+    g_counter_cancelled = counters.cancelled;
     g_counter_skipped = counters.skipped;
 
 }

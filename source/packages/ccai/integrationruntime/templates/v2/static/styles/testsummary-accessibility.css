@@ -229,6 +229,10 @@ testsummary-taskresult:focus-within {
         color: #4a0000 !important;
     }
 
+    .color-cancel {
+        color: #5c2e00 !important;
+    }
+
     .color-skip {
         color: #404040 !important;
     }
@@ -401,6 +405,12 @@ testsummary-taskresult:focus-within {
 
     .color-error {
         color: #4a0000 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    .color-cancel {
+        color: #8a4500 !important;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
     }

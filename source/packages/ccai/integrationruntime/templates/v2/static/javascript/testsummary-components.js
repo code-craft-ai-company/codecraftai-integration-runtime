@@ -106,6 +106,12 @@ class TestSummaryBanner extends HTMLElement {
                     </div>
                     <div class="ts-banner-metrics-column">
                         <div class="ts-banner-metrics-value-pair">
+                            <div class="ts-banner-metrics-label">Cancelled:</div>
+                            <div class="color-cancel ts-banner-metrics-value" id="id-summary-metrics-cancel">NaN</div>
+                        </div>
+                    </div>
+                    <div class="ts-banner-metrics-column">
+                        <div class="ts-banner-metrics-value-pair">
                             <div class="ts-banner-metrics-label">Skipped:</div>
                             <div class="color-skip ts-banner-metrics-value" id="id-summary-metrics-skip">NaN</div>
                         </div>
@@ -166,6 +172,8 @@ class TestSummaryBanner extends HTMLElement {
      * @param {Object} [summary.detail] - Detailed metrics object.
      * @param {number} [summary.detail.errors] - Error count.
      * @param {number} [summary.detail.failed] - Failed count.
+     * @param {number} [summary.detail.cancelled] - Cancelled count (0 for a summary written before testbase
+     *                                               counted cancellations).
      * @param {number} [summary.detail.skipped] - Skipped count.
      * @param {number} [summary.detail.passed] - Passed count.
      * @param {number} [summary.detail.total] - Total count.
@@ -208,11 +216,13 @@ class TestSummaryBanner extends HTMLElement {
             var errors = detailInfo["errors"];
             var failed = detailInfo["failed"];
             var skipped = detailInfo["skipped"];
+            var cancelled = ("cancelled" in detailInfo) ? detailInfo["cancelled"] : 0;
             var passed = detailInfo["passed"];
             var total = detailInfo["total"];
 
             this.shadowRoot.querySelector("#id-summary-metrics-error").innerHTML = errors;
             this.shadowRoot.querySelector("#id-summary-metrics-fail").innerHTML = failed;
+            this.shadowRoot.querySelector("#id-summary-metrics-cancel").innerHTML = cancelled;
             this.shadowRoot.querySelector("#id-summary-metrics-skip").innerHTML = skipped;
             this.shadowRoot.querySelector("#id-summary-metrics-pass").innerHTML = passed;
             this.shadowRoot.querySelector("#id-summary-metrics-total").innerHTML = total;
@@ -913,6 +923,7 @@ class TestSummaryResultGroup extends HTMLElement {
                     <span id="id-rgs-name" class="ts-results-grp-name"></span>
                     <span id="id-rgs-error" class="ts-results-grp-score"></span>
                     <span id="id-rgs-failure" class="ts-results-grp-score"></span>
+                    <span id="id-rgs-cancel" class="ts-results-grp-score"></span>
                     <span id="id-rgs-skip" class="ts-results-grp-score"></span>
                     <span id="id-rgs-pass" class="ts-results-grp-score"></span>
                 </div>
@@ -944,6 +955,7 @@ class TestSummaryResultGroup extends HTMLElement {
 
         var errored = 0;
         var failed = 0;
+        var cancelled = 0;
         var skipped = 0;
         var passed = 0;
 
@@ -958,6 +970,8 @@ class TestSummaryResultGroup extends HTMLElement {
                     failed += 1;
                 } else if (itemResult == "ERRORED") {
                     errored += 1;
+                } else if (itemResult == "CANCELLED") {
+                    cancelled += 1;
                 } else if (itemResult == "SKIPPED") {
                     skipped += 1;
                 }
@@ -985,6 +999,10 @@ class TestSummaryResultGroup extends HTMLElement {
             grpFailEl.classList.add("color-ghost");
         }
         grpFailEl.innerHTML = failed.toString();
+
+        var grpCancelEl = this.shadowRoot.querySelector("#id-rgs-cancel");
+        grpCancelEl.classList.add(cancelled > 0 ? "color-cancel" : "color-ghost");
+        grpCancelEl.innerHTML = cancelled.toString();
 
         var grpSkipEl = this.shadowRoot.querySelector("#id-rgs-skip");
         if (skipped > 0) {
@@ -1018,6 +1036,7 @@ class TestSummaryResultItem extends HTMLElement {
                     <span id="id-ris-name" class="ts-results-item-name"></span>
                     <span id="id-ris-error" class="ts-results-item-score"></span>
                     <span id="id-ris-failure"  class="ts-results-item-score"></span>
+                    <span id="id-ris-cancel" class="ts-results-item-score"></span>
                     <span id="id-ris-skip"  class="ts-results-item-score"></span>
                     <span id="id-ris-pass"  class="ts-results-item-score"></span>
                 </div>
@@ -1072,6 +1091,7 @@ class TestSummaryResultItem extends HTMLElement {
 
         var errored = detail.errors.length > 0 ? 1 : 0;
         var failed = detail.failures.length > 0 ? 1 : 0;
+        var cancelled = detail.cancelled ? 1 : 0;
         var skipped = detail.skipped ? 1 : 0;
         var passed = detail.passed ? 1 : 0;
 
@@ -1090,6 +1110,10 @@ class TestSummaryResultItem extends HTMLElement {
             itemFailureEl.classList.add("color-ghost");
         }
         itemFailureEl.innerHTML = failed.toString();
+
+        var itemCancelEl = this.shadowRoot.querySelector("#id-ris-cancel");
+        itemCancelEl.classList.add(cancelled > 0 ? "color-cancel" : "color-ghost");
+        itemCancelEl.innerHTML = cancelled.toString();
 
         var itemSkipEl = this.shadowRoot.querySelector("#id-ris-skip");
         if (skipped > 0) {
@@ -1170,6 +1194,7 @@ class TestSummaryTaskResult extends HTMLElement {
                     <span id="id-tris-name" class="ts-results-item-name"></span>
                     <span id="id-tris-error" class="ts-results-item-score"></span>
                     <span id="id-tris-failure" class="ts-results-item-score"></span>
+                    <span id="id-tris-cancel" class="ts-results-item-score"></span>
                     <span id="id-tris-skip" class="ts-results-item-score"></span>
                     <span id="id-tris-pass" class="ts-results-item-score"></span>
                 </div>
@@ -1226,6 +1251,7 @@ class TestSummaryTaskResult extends HTMLElement {
 
         var errored = taskItem.result == "ERRORED" ? 1 : 0;
         var failed = taskItem.result == "FAILED" ? 1 : 0;
+        var cancelled = taskItem.result == "CANCELLED" ? 1 : 0;
         var skipped = taskItem.result == "SKIPPED" ? 1 : 0;
         var passed = taskItem.result == "PASSED" ? 1 : 0;
 
@@ -1233,7 +1259,7 @@ class TestSummaryTaskResult extends HTMLElement {
         var summaryEl = this.shadowRoot.querySelector("summary");
         var statusOutlineColor = "var(--color-ghost)";
         var statusBackgroundColor = "var(--color-ghost-background)";
-        if (!taskItem.result || (errored + failed + skipped + passed) === 0) {
+        if (!taskItem.result || (errored + failed + cancelled + skipped + passed) === 0) {
             statusOutlineColor = "var(--color-ghost)";
             statusBackgroundColor = "var(--color-ghost-background)";
         } else if (errored > 0) {
@@ -1242,6 +1268,9 @@ class TestSummaryTaskResult extends HTMLElement {
         } else if (failed > 0) {
             statusOutlineColor = "var(--color-fail)";
             statusBackgroundColor = "var(--color-fail-background)";
+        } else if (cancelled > 0) {
+            statusOutlineColor = "var(--color-cancel)";
+            statusBackgroundColor = "var(--color-cancel-background)";
         } else if (passed > 0) {
             statusOutlineColor = "var(--color-pass)";
             statusBackgroundColor = "var(--color-pass-background)";
@@ -1267,6 +1296,10 @@ class TestSummaryTaskResult extends HTMLElement {
             itemFailureEl.classList.add("color-ghost");
         }
         itemFailureEl.innerHTML = failed.toString();
+
+        var itemCancelEl = this.shadowRoot.querySelector("#id-tris-cancel");
+        itemCancelEl.classList.add(cancelled > 0 ? "color-cancel" : "color-ghost");
+        itemCancelEl.innerHTML = cancelled.toString();
 
         var itemSkipEl = this.shadowRoot.querySelector("#id-tris-skip");
         if (skipped > 0) {
@@ -1327,6 +1360,7 @@ class TestSummaryTaskGroup extends HTMLElement {
                     <span id="id-tgs-name" class="ts-results-grp-name"></span>
                     <span id="id-tgs-error" class="ts-results-grp-score"></span>
                     <span id="id-tgs-failure" class="ts-results-grp-score"></span>
+                    <span id="id-tgs-cancel" class="ts-results-grp-score"></span>
                     <span id="id-tgs-skip" class="ts-results-grp-score"></span>
                     <span id="id-tgs-pass" class="ts-results-grp-score"></span>
                 </div>
@@ -1358,6 +1392,7 @@ class TestSummaryTaskGroup extends HTMLElement {
 
         var errored = 0;
         var failed = 0;
+        var cancelled = 0;
         var skipped = 0;
         var passed = 0;
         var total = 0;
@@ -1373,6 +1408,8 @@ class TestSummaryTaskGroup extends HTMLElement {
                     failed += 1;
                 } else if (itemResult == "ERRORED") {
                     errored += 1;
+                } else if (itemResult == "CANCELLED") {
+                    cancelled += 1;
                 } else if (itemResult == "SKIPPED") {
                     skipped += 1;
                 }
@@ -1386,7 +1423,7 @@ class TestSummaryTaskGroup extends HTMLElement {
 
         var grpSummaryEl = this.shadowRoot.querySelector("#id-tgrp-summary");
         var grpDetailsEl = this.shadowRoot.querySelector("details");
-        var finished = errored + failed + skipped + passed;
+        var finished = errored + failed + cancelled + skipped + passed;
         var grpStatusColor = "var(--color-pass)";
         var grpStatusBackground = "var(--color-pass-background)";
         if (total === 0 || finished < total) {
@@ -1398,6 +1435,9 @@ class TestSummaryTaskGroup extends HTMLElement {
         } else if (failed > 0) {
             grpStatusColor = "var(--color-fail)";
             grpStatusBackground = "var(--color-fail-background)";
+        } else if (cancelled > 0) {
+            grpStatusColor = "var(--color-cancel)";
+            grpStatusBackground = "var(--color-cancel-background)";
         } else if (passed > 0) {
             grpStatusColor = "var(--color-pass)";
             grpStatusBackground = "var(--color-pass-background)";
@@ -1423,6 +1463,10 @@ class TestSummaryTaskGroup extends HTMLElement {
             grpFailEl.classList.add("color-ghost");
         }
         grpFailEl.innerHTML = failed.toString();
+
+        var grpCancelEl = this.shadowRoot.querySelector("#id-tgs-cancel");
+        grpCancelEl.classList.add(cancelled > 0 ? "color-cancel" : "color-ghost");
+        grpCancelEl.innerHTML = cancelled.toString();
 
         var grpSkipEl = this.shadowRoot.querySelector("#id-tgs-skip");
         if (skipped > 0) {
@@ -1461,6 +1505,7 @@ class TestSummaryCheckResult extends HTMLElement {
                     <span id="id-cris-name" class="ts-results-item-name"></span>
                     <span id="id-cris-error" class="ts-results-item-score"></span>
                     <span id="id-cris-failure" class="ts-results-item-score"></span>
+                    <span id="id-cris-cancel" class="ts-results-item-score"></span>
                     <span id="id-cris-skip" class="ts-results-item-score"></span>
                     <span id="id-cris-pass" class="ts-results-item-score"></span>
                 </div>
@@ -1518,6 +1563,7 @@ class TestSummaryCheckResult extends HTMLElement {
 
         var errored = checkItem.result == "ERRORED" ? 1 : 0;
         var failed = checkItem.result == "FAILED" ? 1 : 0;
+        var cancelled = checkItem.result == "CANCELLED" ? 1 : 0;
         var skipped = checkItem.result == "SKIPPED" ? 1 : 0;
         var passed = checkItem.result == "PASSED" ? 1 : 0;
 
@@ -1531,6 +1577,9 @@ class TestSummaryCheckResult extends HTMLElement {
         } else if (failed > 0) {
             statusOutlineColor = "var(--color-fail)";
             statusBackgroundColor = "var(--color-fail-background)";
+        } else if (cancelled > 0) {
+            statusOutlineColor = "var(--color-cancel)";
+            statusBackgroundColor = "var(--color-cancel-background)";
         } else if (passed > 0) {
             statusOutlineColor = "var(--color-pass)";
             statusBackgroundColor = "var(--color-pass-background)";
@@ -1545,6 +1594,10 @@ class TestSummaryCheckResult extends HTMLElement {
         var itemFailureEl = this.shadowRoot.querySelector("#id-cris-failure");
         itemFailureEl.classList.add(failed > 0 ? "color-fail" : "color-ghost");
         itemFailureEl.innerHTML = failed.toString();
+
+        var itemCancelEl = this.shadowRoot.querySelector("#id-cris-cancel");
+        itemCancelEl.classList.add(cancelled > 0 ? "color-cancel" : "color-ghost");
+        itemCancelEl.innerHTML = cancelled.toString();
 
         var itemSkipEl = this.shadowRoot.querySelector("#id-cris-skip");
         itemSkipEl.classList.add(skipped > 0 ? "color-skip" : "color-ghost");
@@ -1613,6 +1666,7 @@ class TestSummaryCheckGroup extends HTMLElement {
                     <span id="id-cgs-name" class="ts-results-grp-name"></span>
                     <span id="id-cgs-error" class="ts-results-grp-score"></span>
                     <span id="id-cgs-failure" class="ts-results-grp-score"></span>
+                    <span id="id-cgs-cancel" class="ts-results-grp-score"></span>
                     <span id="id-cgs-skip" class="ts-results-grp-score"></span>
                     <span id="id-cgs-pass" class="ts-results-grp-score"></span>
                 </div>
@@ -1676,6 +1730,10 @@ class TestSummaryCheckGroup extends HTMLElement {
         var grpFailEl = this.shadowRoot.querySelector("#id-cgs-failure");
         grpFailEl.classList.add(failed > 0 ? "color-fail" : "color-ghost");
         grpFailEl.innerHTML = failed.toString();
+
+        var grpCancelEl = this.shadowRoot.querySelector("#id-cgs-cancel");
+        grpCancelEl.classList.add("color-ghost");
+        grpCancelEl.innerHTML = "0";
 
         var grpSkipEl = this.shadowRoot.querySelector("#id-cgs-skip");
         grpSkipEl.classList.add("color-ghost");
@@ -1806,6 +1864,9 @@ class TestSummaryResultDetail extends HTMLElement {
                     </button>
                     <button id="id-filter-error" class="ts-filter-btn ts-filter-btn-error" data-filter="ERRORED" title="Show errored tests only">
                         <span class="ts-filter-btn-icon">!</span> Error
+                    </button>
+                    <button id="id-filter-cancel" class="ts-filter-btn ts-filter-btn-cancel" data-filter="CANCELLED" title="Show cancelled tests only">
+                        <span class="ts-filter-btn-icon">&#9632;</span> Cancel
                     </button>
                     <button id="id-filter-skip" class="ts-filter-btn ts-filter-btn-skip" data-filter="SKIPPED" title="Show skipped tests only">
                         <span class="ts-filter-btn-icon">⊘</span> Skip
@@ -1993,7 +2054,7 @@ class TestSummaryResultDetail extends HTMLElement {
 
     /**
      * Sets the active filter and updates button styling.
-     * @param {string} filterValue - The filter value: 'ALL', 'PASSED', 'FAILED', 'ERRORED', or 'SKIPPED'.
+     * @param {string} filterValue - The filter value: 'ALL', 'PASSED', 'FAILED', 'ERRORED', 'CANCELLED' or 'SKIPPED'.
      * @private
      */
     _setActiveFilter(filterValue) {
@@ -2120,7 +2181,7 @@ class TestSummaryResultDetail extends HTMLElement {
     /**
      * Gets the status of a test based on its detail object.
      * @param {Object} test - The test item.
-     * @returns {string} The test status: 'PASSED', 'FAILED', 'ERRORED', or 'SKIPPED'.
+     * @returns {string} The test status: 'PASSED', 'FAILED', 'ERRORED', 'CANCELLED' or 'SKIPPED'.
      * @private
      */
     _getTestStatus(test) {
@@ -2130,6 +2191,9 @@ class TestSummaryResultDetail extends HTMLElement {
             }
             if (test.detail.failures && test.detail.failures.length > 0) {
                 return 'FAILED';
+            }
+            if (test.detail.cancelled) {
+                return 'CANCELLED';
             }
             if (test.detail.skipped) {
                 return 'SKIPPED';
@@ -2320,6 +2384,7 @@ class TestSummaryResultDetail extends HTMLElement {
         var passedCount = 0;
         var failedCount = 0;
         var errorCount = 0;
+        var cancelledCount = 0;
         var skippedCount = 0;
 
         // Count totals
@@ -2332,6 +2397,7 @@ class TestSummaryResultDetail extends HTMLElement {
                     if (status === "PASSED") passedCount++;
                     else if (status === "FAILED") failedCount++;
                     else if (status === "ERRORED") errorCount++;
+                    else if (status === "CANCELLED") cancelledCount++;
                     else if (status === "SKIPPED") skippedCount++;
                 }
             }
@@ -2348,6 +2414,7 @@ class TestSummaryResultDetail extends HTMLElement {
         html += '.pass { color: green; }';
         html += '.fail { color: red; }';
         html += '.error { color: maroon; }';
+        html += '.cancel, .cancelled { color: #b35c00; }';
         html += '.skip { color: gray; }';
         html += 'table { width: 100%; border-collapse: collapse; margin-top: 10px; }';
         html += 'th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }';
@@ -2367,6 +2434,7 @@ class TestSummaryResultDetail extends HTMLElement {
         html += '<div class="summary-item"><span class="summary-label pass">Passed:</span> ' + passedCount + '</div>';
         html += '<div class="summary-item"><span class="summary-label fail">Failed:</span> ' + failedCount + '</div>';
         html += '<div class="summary-item"><span class="summary-label error">Errors:</span> ' + errorCount + '</div>';
+        html += '<div class="summary-item"><span class="summary-label cancel">Cancelled:</span> ' + cancelledCount + '</div>';
         html += '<div class="summary-item"><span class="summary-label skip">Skipped:</span> ' + skippedCount + '</div>';
         html += '</div>';
 
@@ -2498,6 +2566,11 @@ class TestSummaryResultDetail extends HTMLElement {
         failHeader.classList.add("ts-results-hdr-f");
         failHeader.innerHTML = "F";
         headerEl.appendChild(failHeader);
+
+        var cancelHeader = document.createElement("div");
+        cancelHeader.classList.add("ts-results-hdr-c");
+        cancelHeader.innerHTML = "C";
+        headerEl.appendChild(cancelHeader);
 
         var skipHeader = document.createElement("div");
         skipHeader.classList.add("ts-results-hdr-s");
@@ -2772,11 +2845,11 @@ class TestSummaryResultDetail extends HTMLElement {
     /**
      * Calculates aggregate metrics for a tree node and all its descendants.
      * @param {Object} node - The tree node.
-     * @returns {Object} Metrics object with passed, failed, errored, skipped counts.
+     * @returns {Object} Metrics object with passed, failed, errored, cancelled, skipped counts.
      * @private
      */
     _calculateNodeMetrics(node) {
-        var metrics = { passed: 0, failed: 0, errored: 0, skipped: 0 };
+        var metrics = { passed: 0, failed: 0, errored: 0, cancelled: 0, skipped: 0 };
 
         // Count tests at this node
         for (var i = 0; i < node.tests.length; i++) {
@@ -2784,6 +2857,7 @@ class TestSummaryResultDetail extends HTMLElement {
             if (test.result === 'PASSED') metrics.passed++;
             else if (test.result === 'FAILED') metrics.failed++;
             else if (test.result === 'ERRORED') metrics.errored++;
+            else if (test.result === 'CANCELLED') metrics.cancelled++;
             else if (test.result === 'SKIPPED') metrics.skipped++;
         }
 
@@ -2793,6 +2867,7 @@ class TestSummaryResultDetail extends HTMLElement {
             metrics.passed += childMetrics.passed;
             metrics.failed += childMetrics.failed;
             metrics.errored += childMetrics.errored;
+            metrics.cancelled += childMetrics.cancelled;
             metrics.skipped += childMetrics.skipped;
         }
 
@@ -2809,6 +2884,7 @@ class TestSummaryResultDetail extends HTMLElement {
         var parts = [];
         if (metrics.errored > 0) parts.push('<span class="color-error">' + metrics.errored + 'E</span>');
         if (metrics.failed > 0) parts.push('<span class="color-fail">' + metrics.failed + 'F</span>');
+        if (metrics.cancelled > 0) parts.push('<span class="color-cancel">' + metrics.cancelled + 'C</span>');
         if (metrics.skipped > 0) parts.push('<span class="color-skip">' + metrics.skipped + 'S</span>');
         if (metrics.passed > 0) parts.push('<span class="color-pass">' + metrics.passed + 'P</span>');
         return parts.join(' ');
@@ -2913,6 +2989,8 @@ class TestSummaryResultDetail extends HTMLElement {
             bar.classList.add("ts-timeline-bar-fail");
         } else if (testItem.result === 'ERRORED') {
             bar.classList.add("ts-timeline-bar-error");
+        } else if (testItem.result === 'CANCELLED') {
+            bar.classList.add("ts-timeline-bar-cancel");
         } else if (testItem.result === 'SKIPPED') {
             bar.classList.add("ts-timeline-bar-skip");
         }
@@ -2943,6 +3021,7 @@ class TestSummaryResultDetail extends HTMLElement {
         if (testItem.result === 'PASSED') statusSpan.classList.add("color-pass");
         else if (testItem.result === 'FAILED') statusSpan.classList.add("color-fail");
         else if (testItem.result === 'ERRORED') statusSpan.classList.add("color-error");
+        else if (testItem.result === 'CANCELLED') statusSpan.classList.add("color-cancel");
         else if (testItem.result === 'SKIPPED') statusSpan.classList.add("color-skip");
         statusEl.appendChild(statusSpan);
         itemEl.appendChild(statusEl);
